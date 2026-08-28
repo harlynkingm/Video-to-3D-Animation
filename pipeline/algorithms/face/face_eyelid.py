@@ -37,7 +37,13 @@ from ..motion_smoothing import fill_invalid, one_euro_filter_sequence
 from .face_gaze import LEFT_EYE_BOTTOM, LEFT_EYE_INNER, LEFT_EYE_OUTER, LEFT_EYE_TOP, RIGHT_EYE_BOTTOM, RIGHT_EYE_INNER, RIGHT_EYE_OUTER, RIGHT_EYE_TOP
 
 OPEN_PERCENTILE = 95.0
-CLOSED_PERCENTILE = 5.0
+# Blinks are sparse: a natural one at 60 fps normally occupies well under 5%
+# of a clip. Using p5 makes the supposed "closed" reference an ordinary
+# slightly-narrow open-eye frame whenever a clip contains only one or two
+# blinks, which turns the whole open baseline into partial closure. p1 still
+# ignores a single bad landmark outlier while allowing a brief real closure to
+# define the lower endpoint.
+CLOSED_PERCENTILE = 1.0
 
 BLINK_SEED_CLOSURE = 0.75  # a frame must cross this to seed a blink event
 BLINK_RELEASE_CLOSURE = 0.35  # a rolling window must stay above this to remain "in" the event

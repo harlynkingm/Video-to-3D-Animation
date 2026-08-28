@@ -54,6 +54,26 @@ def test_a_real_closure_dip_is_detected_as_a_crisp_blink():
     assert out["EyeBlinkRight"][0] < 0.3  # baseline stays low
 
 
+def test_sparse_blink_does_not_calibrate_normal_open_frames_as_closed():
+    """A single 60 fps blink is usually <5% of a clip.
+
+    The old p5 closed reference landed in the low end of normal open-eye
+    variation here, leaving a permanent partial EyeBlink output. The p1
+    reference must retain the true closure while restoring the open baseline.
+    """
+    n = 540
+    right_vertical = np.linspace(0.56, 0.65, n)
+    right_vertical[288:298] = 0.02  # 1.9% of the clip: one real closure
+    lm = _make_clip(right_vertical)
+    valid = np.ones(n, dtype=bool)
+
+    blink = eyelid_arkit_channels(lm, valid, fps=60.0)["EyeBlinkRight"]
+
+    assert blink[292] == 1.0
+    assert blink[:260].max() < 0.25
+    assert blink[330:].max() < 0.25
+
+
 def test_blink_transition_ramps_instead_of_jumping_instantly():
     # Regression guard for a real bug: the original hysteresis
     # forced the WHOLE recognized blink event (including its ramp-in/ramp-out
