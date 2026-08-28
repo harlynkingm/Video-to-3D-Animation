@@ -272,6 +272,15 @@ def run(runRecord: RunRecord) -> dict[str, str]:
 
     addon_utils.enable(_ADDON_MODULE_NAME, default_set=True, persistent=True)
 
+    # The SMPL-X add-on downsamples source motion to its own
+    # `target_framerate` operator property, whose default is 30 fps. Pass
+    # the source rate explicitly, otherwise a 60-fps clip is silently halved.
+    # This stays in lockstep with the integer rate written by `_write_body_amass`.
+    scene = bpy.context.scene
+    scene.render.fps = round(runRecord.scene.fps)
+    scene.render.fps_base = 1.0
+    target_framerate = round(runRecord.scene.fps)
+
     motion = np.load(runRecord.stages[StageName.STAGE_5_RETARGET_HANDS].outputs[_RETARGET_MOTION_NPZ_OUTPUT_KEY])
 
     # Absent when face capture was skipped (--skip-face-capture), export
@@ -323,7 +332,9 @@ def run(runRecord: RunRecord) -> dict[str, str]:
     camera_up = runRecord.scene.camera_up or None
     _write_body_amass(motion, runRecord.scene.fps, amass_path, camera_up=camera_up)
     _clear_scene(bpy)
-    bpy.ops.object.smplx_add_animation(filepath=str(amass_path), anim_format=_ADDON_ANIM_FORMAT)
+    bpy.ops.object.smplx_add_animation(
+        filepath=str(amass_path), anim_format=_ADDON_ANIM_FORMAT, target_framerate=target_framerate,
+    )
     armature = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     floor_offset = -_lowest_foot_z(
         armature, frame_start=_FIRST_MOTION_BLENDER_FRAME, frame_end=_FIRST_MOTION_BLENDER_FRAME,
@@ -338,7 +349,9 @@ def run(runRecord: RunRecord) -> dict[str, str]:
         motion, runRecord.scene.fps, amass_path, floor_offset=floor_offset, jaw_pose=jaw_pose, camera_up=camera_up,
     )
     _clear_scene(bpy)
-    bpy.ops.object.smplx_add_animation(filepath=str(amass_path), anim_format=_ADDON_ANIM_FORMAT)
+    bpy.ops.object.smplx_add_animation(
+        filepath=str(amass_path), anim_format=_ADDON_ANIM_FORMAT, target_framerate=target_framerate,
+    )
 
     # The addon names these after its own internal model spec (e.g.
     # "SMPLX-lh-neutral_body"/"SMPLX-mesh-neutral"), renamed to something
@@ -409,8 +422,8 @@ def run(runRecord: RunRecord) -> dict[str, str]:
     # bone/object transforms at specific frames. Keep frame 1 as the
     # intentionally preserved T-pose, but open and render/playback the
     # deliverable from the first actual motion frame.
-    scene = bpy.context.scene
     scene.frame_start = _FIRST_MOTION_BLENDER_FRAME
+    scene.frame_end = len(motion[_KEY_GLOBAL_ORIENT]) - 1 + _FIRST_MOTION_BLENDER_FRAME
     scene.frame_set(_FIRST_MOTION_BLENDER_FRAME)
     with report_single_shot(StageName.STAGE_10E_SAVE_FILE.label):
         bpy.ops.wm.save_as_mainfile(filepath=str(output_path))

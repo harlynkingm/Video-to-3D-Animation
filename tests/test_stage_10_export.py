@@ -113,7 +113,7 @@ def test_write_body_amass_pools_betas_from_the_first_frame(tmp_path):
 
 def _make_runRecord(
     tmp_path, motion_npz_path, object_shape=None, pelvis_rest=None, object_pose_npz_path=None,
-    attachment_events=None, face_motion_npz_path=None, frames_dir=None,
+    attachment_events=None, face_motion_npz_path=None, frames_dir=None, fps=30.0,
 ) -> RunRecord:
     """A real run always has a `STAGE_6_ALIGN_SCENE_SCALE` and
     `STAGE_9_CAPTURE_FACE` entry (both hard DAG dependencies of `export`),
@@ -163,7 +163,7 @@ def _make_runRecord(
         run_id="test",
         progress_dir=str(tmp_path),
         input=run_input,
-        scene=SceneInfo(fps=30.0),
+        scene=SceneInfo(fps=fps),
         stages=stages,
     )
 
@@ -198,6 +198,30 @@ def test_run_opens_and_renders_from_the_first_motion_frame(tmp_path):
     scene = bpy.context.scene
     assert scene.frame_start == _FIRST_MOTION_BLENDER_FRAME
     assert scene.frame_current == _FIRST_MOTION_BLENDER_FRAME
+
+
+@pytest.mark.skipif(not HAS_BPY, reason="needs the export pixi environment")
+def test_run_preserves_a_60_fps_body_action_and_full_timeline(tmp_path):
+    """The add-on defaults its AMASS import target rate to 30 fps.
+
+    This guards against importing a 60-fps source with that default, which
+    compresses a 546-frame body action to 273 frames.
+    """
+    import bpy
+
+    motion_npz_path = tmp_path / "retargeted_motion.npz"
+    np.savez(motion_npz_path, **_fake_motion())
+    runRecord = _make_runRecord(tmp_path, motion_npz_path, fps=60.0)
+
+    run(runRecord)
+
+    bpy.ops.wm.open_mainfile(filepath=str(tmp_path / "output.blend"))
+    scene = bpy.context.scene
+    armature = bpy.data.objects["person"]
+    assert scene.render.fps == 60
+    assert scene.render.fps_base == pytest.approx(1.0)
+    assert scene.frame_end == N_FRAMES - 1 + _FIRST_MOTION_BLENDER_FRAME
+    assert armature.animation_data.action.frame_range[1] == N_FRAMES + 1
 
 
 @pytest.mark.skipif(not HAS_BPY, reason="needs the export pixi environment")
