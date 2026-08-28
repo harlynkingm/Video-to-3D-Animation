@@ -25,6 +25,12 @@ if TYPE_CHECKING:
 _PELVIS_BONE_NAME = "pelvis"
 _QUATERNION_COMPONENTS = 4  # w, x, y, z, one F-curve each
 
+# SMPL-X's own names in the Blender addon rig. Eye rotation is not exported
+# (stage 10's gaze is delivered through output_face.csv), so these are purely
+# visual controls; keeping them short prevents them protruding from the sockets.
+_EYE_BONE_NAMES = frozenset({"left_eye_smplhf", "right_eye_smplhf"})
+_EYE_BONE_DISPLAY_LENGTH_SCALE = 0.25
+
 
 def _lowest_foot_z(
     armature: bpy.types.Object, *, frame_start: int | None = None, frame_end: int | None = None,
@@ -115,8 +121,12 @@ def _rotation_keyframe_data_path(pose_bone: bpy.types.PoseBone) -> str:
 def _orient_bones_toward_children(bpy: types.ModuleType, armature: bpy.types.Object) -> None:
     """Points each bone's tail at its own primary child (see
     `_primary_child`), or, for a leaf bone, continues its parent's own
-    direction, instead of the addon's own decorative "point straight up"
-    template tail. Purely a display/Edit-mode change.
+    direction at no more than the parent's display length. This prevents the
+    terminal finger and toe bones from looking disproportionately long while
+    retaining a shorter intentional leaf. SMPL-X eye bones use an additional
+    short visual scale so they remain inside the eye sockets, rather than
+    using the addon's decorative "point straight up" template tail. Purely a
+    display/Edit-mode change.
 
     Retailing a bone changes its own rest transform (`Bone.matrix_local`),
     which the mesh's deform matrix (`PoseBone.matrix @ Bone.matrix_local.
@@ -186,6 +196,11 @@ def _orient_bones_toward_children(bpy: types.ModuleType, armature: bpy.types.Obj
     # is fully applied, so it reads the parent's real (already-retailed)
     # direction, not the stale decorative default, otherwise a fingertip
     # would inherit the same "point straight up" look pass 1 exists to fix.
+    # Cap an oversized terminal bone at its parent's display length: terminal bones
+    # are visual extensions rather than additional joints, and must not look
+    # longer than the bone they extend. The two SMPL-X eye bones use an even
+    # shorter visual tail so they do not protrude from their eye sockets.
+    # Deliberately retain a shorter original leaf rather than expanding it.
     leaf_targets: dict[str, Matrix] = {}
     for bone in edit_bones:
         if _primary_child(bone) is not None:
@@ -196,7 +211,11 @@ def _orient_bones_toward_children(bpy: types.ModuleType, armature: bpy.types.Obj
         parent_direction = parent.tail - parent.head
         if parent_direction.length < 1e-9:
             continue
-        bone_length = (bone.tail - bone.head).length
+        parent_display_length = parent_direction.length
+        max_display_length = parent_display_length
+        if bone.name.lower() in _EYE_BONE_NAMES:
+            max_display_length *= _EYE_BONE_DISPLAY_LENGTH_SCALE
+        bone_length = min((bone.tail - bone.head).length, max_display_length)
         new_tail = bone.head + parent_direction.normalized() * bone_length
         if (new_tail - bone.head).length > 1e-6:
             leaf_targets[bone.name] = new_tail

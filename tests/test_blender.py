@@ -463,6 +463,14 @@ def test_orient_bones_toward_children_does_not_move_the_skinned_mesh():
     eb_hip.parent = eb_root
     eb_hip.use_connect = False
 
+    # The two SMPL-X eye bones are visual-only terminal controls. Give one a
+    # deliberately long initial tail to prove its special short display scale
+    # wins over the ordinary parent-length cap.
+    eb_left_eye = arm_data.edit_bones.new("left_eye_smplhf")
+    eb_left_eye.head, eb_left_eye.tail = (-0.3, 0.0, 0.9), (-0.3, 0.0, 1.3)
+    eb_left_eye.parent = eb_root
+    eb_left_eye.use_connect = False
+
     eb_neck = arm_data.edit_bones.new("neck")  # sideways from spine, not straight up, see docstring
     eb_neck.head, eb_neck.tail = (0.6, 0.0, 1.0), (0.7, 0.0, 1.0)
     eb_neck.parent = eb_spine
@@ -482,10 +490,11 @@ def test_orient_bones_toward_children_does_not_move_the_skinned_mesh():
     # a zero-offset point around itself doesn't move it, only a translation
     # difference would show up there, which isn't the property this test
     # needs to check.
-    bone_names = ["root", "spine", "hip", "neck"]
+    bone_names = ["root", "spine", "hip", "left_eye_smplhf", "neck"]
     vertex_offset = (0.0, 0.2, 0.0)
     bone_heads = {
-        "root": (0.0, 0.0, 0.0), "spine": (0.0, 0.0, 1.0), "hip": (0.3, 0.0, 0.9), "neck": (0.6, 0.0, 1.0),
+        "root": (0.0, 0.0, 0.0), "spine": (0.0, 0.0, 1.0), "hip": (0.3, 0.0, 0.9),
+        "left_eye_smplhf": (-0.3, 0.0, 0.9), "neck": (0.6, 0.0, 1.0),
     }
     vertex_positions = {
         name: tuple(h + o for h, o in zip(head, vertex_offset)) for name, head in bone_heads.items()
@@ -534,11 +543,13 @@ def test_orient_bones_toward_children_does_not_move_the_skinned_mesh():
     assert tuple(arm_data.bones["spine"].tail_local) == pytest.approx(tuple(arm_data.bones["neck"].head_local), abs=1e-6)
     assert tuple(arm_data.bones["neck"].tail_local) == pytest.approx(tuple(arm_data.bones["fingertip"].head_local), abs=1e-6)
     # Leaves (no children) continue their own parent's, now-corrected,
-    # direction instead of the decorative default, preserving their own
-    # original bone length (only the direction changes).
+    # direction instead of the decorative default. A leaf shorter than its
+    # parent keeps its original length, while an oversized terminal leaf is
+    # capped at its parent's display length.
     hip_length = (0.2 ** 2 + 0.05 ** 2) ** 0.5  # |original hip tail - hip head|
     assert tuple(arm_data.bones["hip"].tail_local) == pytest.approx((0.3, 0.0, 0.9 + hip_length), abs=1e-5)
-    fingertip_length = (0.15 ** 2 + 0.05 ** 2) ** 0.5  # |original fingertip tail - fingertip head|
+    assert tuple(arm_data.bones["left_eye_smplhf"].tail_local) == pytest.approx((-0.3, 0.0, 1.15), abs=1e-5)
+    fingertip_length = 0.1  # capped at neck's post-orientation display length
     assert tuple(arm_data.bones["fingertip"].tail_local) == pytest.approx((0.7 + fingertip_length, 0.0, 1.0), abs=1e-5)
 
     # The property that actually matters: the mesh itself hasn't moved.
